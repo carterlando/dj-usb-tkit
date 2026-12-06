@@ -208,7 +208,7 @@ export function bindPlaylistEvents(ctx) {
       const track = resolveRowActionTrack(playlistTracksCtl.view, actionTarget);
       if (!track) return;
       const rowKey = actionTarget?.closest(".track-grid-row")?.dataset?.playbackRow || null;
-      handleTrackAction({ action, track, origin: "local", target: actionTarget, event, rowKey, ctx });
+      handleTrackAction({ action, track, origin: "local", target: actionTarget, event, rowKey, ctx, view: playlistTracksCtl.view });
     }
   });
 
