@@ -1782,7 +1782,7 @@ async function saveTrackDetailEdits(ctx, payload, { analysisCommand, analysisArg
           Math.min(c.positionMs, analysisArgs.durationMs > 0 ? analysisArgs.durationMs - 1 : c.positionMs)
         ));
         if (saved.anlzUpdated === false || missing.length) {
-          emitStatus("USB cue verification failed; stay on this track and check the device backup.");
+          emitStatus(t("ui-track-detail-usb-cue-verification-failed"));
           return false;
         }
       }
@@ -1907,7 +1907,7 @@ async function runDeckEditor(ctx, shown, detail, opts, persist, coverTrack = sho
       if (busy) return;
       const nav = direction ? opts.deckNavigate?.(direction) : null;
       if (direction && !nav) {
-        ctx.emitStatus("No further track in the loaded list.");
+        ctx.emitStatus(t("ui-track-detail-no-further-track"));
         return;
       }
       busy = true;
