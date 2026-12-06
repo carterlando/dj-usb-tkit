@@ -161,7 +161,28 @@ docker run --rm \
       echo "==> Running backend tests"
       (
         cd /project/backend
-        cargo test
+        if [[ "$(id -u)" == "0" ]]; then
+          # Permission regression tests must run as an ordinary user.
+          # Root can write read-only files, invalidating those tests.
+          test_uid="$HOST_UID"
+          test_gid="$HOST_GID"
+          if [[ "$test_uid" == "0" ]]; then
+            test_uid=65534
+            test_gid=65534
+          fi
+          test_home="$(mktemp -d /tmp/djtkit-test-home.XXXXXX)"
+          mkdir -p "$CARGO_HOME/registry" "$CARGO_HOME/git" "$WORKSPACE_TARGET_DIR"
+          chown -R "$test_uid:$test_gid" "$test_home" "$CARGO_HOME" "$WORKSPACE_TARGET_DIR"
+          # The installed Rust toolchain is shared, but its binaries are
+          # readable/executable without root; all build/cache writes are
+          # owned by the test user.
+          git config --system --add safe.directory /project
+          setpriv --reuid="$test_uid" --regid="$test_gid" --clear-groups \
+            env HOME="$test_home" USER=djtkit-test LOGNAME=djtkit-test \
+            cargo test
+        else
+          cargo test
+        fi
       )
     else
       echo "==> Skipping backend tests (RUN_TESTS=$RUN_TESTS)"
