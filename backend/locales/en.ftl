@@ -3013,6 +3013,8 @@ ui-track-detail-waiting-for-usb-job = Waiting for the running USB job to finish 
 # Status lines when a cue can't be added: all hot cue pads are taken, or a cue is at that spot.
 ui-track-detail-max-cues = Maximum 8 cue points.
 ui-track-detail-cue-already-there = A cue is already there.
+ui-track-detail-no-further-track = No further track in the loaded list.
+ui-track-detail-usb-cue-verification-failed = USB cue verification failed; stay on this track and check the device backup.
 
 ## ui-track-columns
 
