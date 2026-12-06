@@ -249,7 +249,7 @@ export function bindUsbEvents(ctx) {
     }
 
     await hydrateUsbTrackMetadata(track);
-    handleTrackAction({ action, track, origin: "usb", target, event, rowKey, ctx });
+    handleTrackAction({ action, track, origin: "usb", target, event, rowKey, ctx, view: usbPlaylistTracksCtl.view });
   });
 
   el.historyList.addEventListener("click", (event) => {
@@ -275,7 +275,7 @@ export function bindUsbEvents(ctx) {
     }
 
     await hydrateUsbTrackMetadata(track);
-    handleTrackAction({ action, track, origin: "usb", target, event, rowKey, ctx });
+    handleTrackAction({ action, track, origin: "usb", target, event, rowKey, ctx, view: usbHistoryTracksCtl.view });
   });
 
   // The Export playlists page.
