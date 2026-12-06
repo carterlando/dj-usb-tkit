@@ -27,16 +27,58 @@ jobs:
           npx playwright install --with-deps chromium
           npm run build
           npx playwright test tests/e2e/track_detail.spec.mjs
-      - name: Build portable Linux AppImage
+      - name: Restore Rust and npm build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target
+            .docker-cache/cargo-registry
+            .docker-cache/cargo-git
+            .docker-cache/npm
+          key: steam-deck-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'vanilla-ui/package-lock.json', 'desktop/package-lock.json', 'scripts/Dockerfile.linux-build') }}-${{ github.sha }}
+          restore-keys: |
+            steam-deck-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'vanilla-ui/package-lock.json', 'desktop/package-lock.json', 'scripts/Dockerfile.linux-build') }}-
+      - uses: docker/setup-buildx-action@v3
+      - name: Refresh Linux package date
+        run: echo "APT_REFRESH=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
+      - name: Build reusable Docker environment
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: scripts/Dockerfile.linux-build
+          tags: djtkit-linux-build:latest
+          load: true
+          build-args: |
+            APT_REFRESH=${{ env.APT_REFRESH }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build portable Linux AppImage after cue and USB safety tests
         env:
           BUNDLES: appimage
-          RUN_TESTS: '1'
+          RUN_TESTS: 'cue'
         run: bash scripts/linux-release-docker.sh
       - uses: actions/upload-artifact@v4
         with:
           name: DJ-USB-Toolkit-Steam-Deck
           path: target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+      - name: Save reusable build cache
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target
+            .docker-cache/cargo-registry
+            .docker-cache/cargo-git
+            .docker-cache/npm
+          key: steam-deck-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'vanilla-ui/package-lock.json', 'desktop/package-lock.json', 'scripts/Dockerfile.linux-build') }}-${{ github.sha }}
+      - name: Full upstream backend suite (separate from cue-tested candidate)
+        env:
+          RUN_TESTS: '1'
+          TEST_ONLY: '1'
+        run: bash scripts/linux-release-docker.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
