@@ -1638,6 +1638,12 @@ export function createTrackDetailController(el, prefs = {}) {
       return JSON.stringify(analysisPart(api.toSavePayload())) !== openedAnalysisJson;
     },
 
+    analysisFieldEdits() {
+      const before = JSON.parse(openedAnalysisJson);
+      const now = api.toSavePayload();
+      return { key: now.key !== before.key, grid: now.bpm !== before.bpm || now.firstBeatMs !== before.firstBeatMs };
+    },
+
     /// The genre / rating / release date fields that differ from what was
     /// opened, so a save writes only those. An empty genre or release date
     /// clears it.
@@ -1768,6 +1774,18 @@ async function saveTrackDetailEdits(ctx, payload, { analysisCommand, analysisArg
   if (payload.analysisEdited || !metadataEdited) {
     try {
       const saved = await ctx.command(analysisCommand, analysisArgs);
+      // The USB endpoint returns the cue list re-read from the written ANLZ.
+      // Do not advance to the next track if a requested memory point is absent.
+      if (analysisCommand === "save_usb_track_analysis_edits" && Array.isArray(analysisArgs.cues)) {
+        const positions = new Set((saved.cues || []).map(c => c.positionMs));
+        const missing = analysisArgs.cues.filter(c => c.memory && !positions.has(
+          Math.min(c.positionMs, analysisArgs.durationMs > 0 ? analysisArgs.durationMs - 1 : c.positionMs)
+        ));
+        if (saved.anlzUpdated === false || missing.length) {
+          emitStatus("USB cue verification failed; stay on this track and check the device backup.");
+          return false;
+        }
+      }
       emitStatus(saved.statusText);
       // The edited track's rows, and on a USB save the library track the
       // backend also wrote (it resolves that one itself) with the app
@@ -1828,10 +1846,12 @@ async function openUsbTrackDetail(ctx, track, { rowKey = null, zoomBars = null, 
       usbRoot: state.usbRoot,
       usbAnalysisPathRaw,
       usbMediaPathRaw: track.usbMediaPath,
-      bpm: payload.bpm,
-      key: payload.key,
+      // Null leaves the existing USB key and grid untouched. A grid edit
+      // still sends BOTH BPM and anchor, as required by the original writer.
+      bpm: payload.analysisFieldEdits?.grid === false ? null : payload.bpm,
+      key: payload.analysisFieldEdits?.key === false ? null : payload.key,
       durationMs: track.durationMs,
-      firstBeatMs: payload.firstBeatMs,
+      firstBeatMs: payload.analysisFieldEdits?.grid === false ? null : payload.firstBeatMs,
       cues: payload.cuesEdited ? payload.cues : null,
       localTrackId: track.localTrackId || null,
     },
@@ -1897,7 +1917,8 @@ async function runDeckEditor(ctx, shown, detail, opts, persist, coverTrack = sho
       try {
         if (dialog.hasUnsavedChanges()) {
           const payload = { ...dialog.toSavePayload(), cuesEdited: dialog.cuesEdited(),
-            analysisEdited: dialog.analysisEdited(), metadataEdits: dialog.metadataEdits() };
+            analysisEdited: dialog.analysisEdited(), metadataEdits: dialog.metadataEdits(),
+            analysisFieldEdits: dialog.analysisFieldEdits?.() };
           if (!await persist(payload)) return;
         }
         next = nav ? { ...nav, zoomBars } : null;
