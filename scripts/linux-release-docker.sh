@@ -27,6 +27,7 @@ ROOT_DIR="$(
 
 BUNDLES="${BUNDLES:-deb,rpm,appimage}"
 RUN_TESTS="${RUN_TESTS:-0}"
+TEST_ONLY="${TEST_ONLY:-0}"
 IMAGE_NAME="${IMAGE_NAME:-djtkit-linux-build}"
 REBUILD_IMAGE="${REBUILD_IMAGE:-}"
 HOST_LOG_DIR="${HOST_LOG_DIR:-$ROOT_DIR/.docker-logs}"
@@ -101,6 +102,7 @@ docker run --rm \
   -w /project \
   -e BUNDLES="$BUNDLES" \
   -e RUN_TESTS="$RUN_TESTS" \
+  -e TEST_ONLY="$TEST_ONLY" \
   -e HOST_UID="$HOST_UID" \
   -e HOST_GID="$HOST_GID" \
   -e NO_STRIP="${NO_STRIP:-1}" \
@@ -157,10 +159,16 @@ docker run --rm \
       exit 1
     fi
 
-    if [[ "$RUN_TESTS" == "1" ]]; then
+    if [[ "$RUN_TESTS" == "1" || "$RUN_TESTS" == "cue" ]]; then
       echo "==> Running backend tests"
       (
         cd /project/backend
+        test_args=(test)
+        if [[ "$RUN_TESTS" == "cue" ]]; then
+          test_args+=(--lib --test user_flow_functional --test diagnostics_functional --test export_shape_parity_functional)
+        else
+          test_args+=(-- --test-threads=1)
+        fi
         if [[ "$(id -u)" == "0" ]]; then
           # Permission regression tests must run as an ordinary user.
           # Root can write read-only files, invalidating those tests.
@@ -179,13 +187,17 @@ docker run --rm \
           git config --system --add safe.directory /project
           setpriv --reuid="$test_uid" --regid="$test_gid" --clear-groups \
             env HOME="$test_home" USER=djtkit-test LOGNAME=djtkit-test \
-            cargo test
+            timeout --kill-after=30s 20m cargo "${test_args[@]}"
         else
-          cargo test
+          timeout --kill-after=30s 20m cargo "${test_args[@]}"
         fi
       )
     else
       echo "==> Skipping backend tests (RUN_TESTS=$RUN_TESTS)"
+    fi
+
+    if [[ "$TEST_ONLY" == "1" ]]; then
+      exit 0
     fi
 
     echo "==> Installing frontend dependencies"
