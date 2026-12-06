@@ -79,3 +79,65 @@ test("openTrackDetail bails when the track has no analysis waveform", async () =
   assert.equal(opened, false);
   assert.match(emitted.join(" "), /Analyze this track first/);
 });
+
+
+test("USB cue-only save preserves imported key and grid and refuses to advance on failure", async () => {
+  const el = makeEl();
+  const dialog = createTrackDetailController(el);
+  const requests = [];
+  const statuses = [];
+  let attempt = 0;
+  let advanced = 0;
+  const track = { origin: "usb", id: "usb-1", title: "Test", durationMs: 120000,
+    bpm: 128, key: "9A", usbMediaPath: "/Contents/test.mp3",
+    usbAnalysisPathRaw: "/PIONEER/USBANLZ/P001/0000A1B2/ANLZ0000.DAT" };
+  const ctx = {
+    trackDetailDialog: dialog,
+    state: { usbRootValid: true, usbRoot: "/test-usb" },
+    actionBlockedReason: () => null,
+    emitStatus: msg => statuses.push(msg),
+    showTrackRow: () => {},
+    command: async (name, request) => {
+      if (name === "get_usb_track_detail") return {
+        detailWaveform: pwv5Base64(200), firstBeatMs: 100, maxHotCues: 8,
+        keyOptions: [{ label: "Minor", keys: [{ value: "Em", label: "9A" }] }],
+        cues: [{ positionMs: 2000, memory: true, name: "Existing" }],
+      };
+      assert.equal(name, "save_usb_track_analysis_edits");
+      requests.push(structuredClone(request));
+      attempt++;
+      if (attempt === 1) throw new Error("USB disconnected");
+      return { anlzUpdated: true, edbUpdated: true, statusText: "Saved",
+        cues: attempt === 2 ? [] : request.cues };
+    },
+  };
+  const opening = openTrackDetail(ctx, track, { deckNavigate: () => ({
+    open: async () => { advanced++; },
+  }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dialog.isOpen(), true);
+  assert.equal(dialog.getWorking().key, "Em");
+  assert.ok(dialog.addMemoryCue(16000));
+  const before = dialog.toSavePayload();
+  const close = () => dialog.close(null);
+  await ctx.deckCueSession.save(1, close);
+  assert.equal(dialog.isOpen(), true);
+  assert.equal(advanced, 0);
+  assert.deepEqual(dialog.toSavePayload(), before);
+  await ctx.deckCueSession.save(1, close);
+  assert.equal(dialog.isOpen(), true, "missing readback blocks navigation");
+  assert.match(statuses.join(" "), /USB cue verification failed/);
+  assert.deepEqual(dialog.toSavePayload(), before);
+  await ctx.deckCueSession.save(1, close);
+  await opening;
+  assert.equal(advanced, 1);
+  assert.equal(dialog.isOpen(), false);
+  assert.equal(requests.length, 3);
+  for (const request of requests) {
+    assert.equal(request.key, null);
+    assert.equal(request.bpm, null);
+    assert.equal(request.firstBeatMs, null);
+    assert.deepEqual(request.cues, before.cues);
+    assert.equal(request.usbMediaPathRaw, track.usbMediaPath);
+  }
+});
