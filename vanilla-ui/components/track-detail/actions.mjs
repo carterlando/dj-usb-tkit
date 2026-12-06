@@ -1522,6 +1522,7 @@ export function createTrackDetailController(el, prefs = {}) {
       genreOptions = [],
       coverSrc = "",
       rowKey = null,
+      zoomBars = null,
     }) {
       if (open) api.close(null);
       open = true;
@@ -1535,6 +1536,18 @@ export function createTrackDetailController(el, prefs = {}) {
       working.bpm = bpm != null ? bpm : track?.bpm ?? null;
       working.key = key != null ? key : track?.key ?? null;
       working.keyGroups = keyGroups || [];
+      // Resolve imported Camelot notation to a backend-supported classic key.
+      const importedKey = String(working.key ?? "").trim().toUpperCase();
+      if (/^(?:[1-9]|1[0-2])[AB]$/.test(importedKey)) {
+        const keys = working.keyGroups.flatMap(g => g.keys);
+        const minor = ["Abm","Ebm","Bbm","Fm","Cm","Gm","Dm","Am","Em","Bm","F#m","C#m"];
+        const major = ["B","F#","Db","Ab","Eb","Bb","F","C","G","D","A","E"];
+        const classic = (importedKey.endsWith("A") ? minor : major)[parseInt(importedKey,10)-1];
+        const enharmonic = {Abm:"G#m",Ebm:"D#m",Bbm:"A#m",Db:"C#",Ab:"G#",Eb:"D#",Bb:"A#"};
+        const match = keys.find(k => String(k.label).trim().toUpperCase() === importedKey)
+          || keys.find(k => k.value === classic || k.value === enharmonic[classic]);
+        if (match) working.key = match.value;
+      }
       working.maxHotCues = Number(maxHotCues) || 0;
       working.genre = genre || null;
       working.rating = Number(rating) || 0;
@@ -1561,7 +1574,7 @@ export function createTrackDetailController(el, prefs = {}) {
       }));
       const start = startCue();
       if (start) start.followsFirstBeat = start.positionMs === working.firstBeatMs;
-      const openSpan = defaultViewSpanMs(working.bpm);
+      const openSpan = zoomBars > 0 && working.bpm > 0 ? zoomBars * 4 * 60000 / working.bpm : defaultViewSpanMs(working.bpm);
       applyView(0, Math.min(openSpan, working.durationMs || openSpan));
 
       const shown = working.track;
@@ -1725,7 +1738,7 @@ async function fetchTrackDetail(ctx, commandName, args) {
 
 /// Open the editor on `shown` (the track the view shows) with the backend's
 /// `detail`. Resolves to the edits to save, or null when cancelled.
-function openTrackDetailDialog(ctx, shown, detail, { coverSrc, rowKey }) {
+function openTrackDetailDialog(ctx, shown, detail, { coverSrc, rowKey, zoomBars }) {
   return ctx.trackDetailDialog.open({
     track: { ...shown, detailWaveform: detail.detailWaveform },
     firstBeatMs: detail.firstBeatMs,
@@ -1741,6 +1754,7 @@ function openTrackDetailDialog(ctx, shown, detail, { coverSrc, rowKey }) {
     genreOptions: detail.genreOptions,
     coverSrc,
     rowKey,
+    zoomBars,
   });
 }
 
@@ -1762,7 +1776,7 @@ async function saveTrackDetailEdits(ctx, payload, { analysisCommand, analysisArg
       ctx.showTrackRow(saved.localTrack);
     } catch (err) {
       emitStatus(errorText(err));
-      return;
+      return false;
     }
   }
   if (metadataEdited) {
@@ -1771,15 +1785,17 @@ async function saveTrackDetailEdits(ctx, payload, { analysisCommand, analysisArg
       if (!payload.analysisEdited) emitStatus(saved.statusText);
     } catch (err) {
       emitStatus(errorText(err));
+      return false;
     }
   }
+  return true;
 }
 
 /// Open the editor for a track from a USB view (playlists or history): fetch the
 /// detail straight off the on-device ANLZ bundle and, on Save, write the edit
 /// onto that USB *and* into the local master. The USB must be connected — a
 /// not-connected row is blocked here, never silently downgraded to local-only.
-async function openUsbTrackDetail(ctx, track, { rowKey = null } = {}) {
+async function openUsbTrackDetail(ctx, track, { rowKey = null, zoomBars = null, deckNavigate = null } = {}) {
   const { emitStatus, state } = ctx;
 
   if (!state?.usbRootValid || !state?.usbRoot) {
@@ -1798,9 +1814,7 @@ async function openUsbTrackDetail(ctx, track, { rowKey = null } = {}) {
     usbMediaPathRaw: track.usbMediaPath || null,
   });
   if (!detail) return;
-  const payload = await openTrackDetailDialog(ctx, track, detail, { coverSrc: coverUrl(track), rowKey });
-  if (!payload) return;
-
+  const persist = async (payload) => {
   // A running job blocks USB changes (an export, diagnostics, another save):
   // wait for it instead of dropping the edits.
   if (ctx.actionBlockedReason("usb")) {
@@ -1808,7 +1822,7 @@ async function openUsbTrackDetail(ctx, track, { rowKey = null } = {}) {
     await ctx.whenActionUnblocked("usb");
   }
 
-  await saveTrackDetailEdits(ctx, payload, {
+  return saveTrackDetailEdits(ctx, payload, {
     analysisCommand: "save_usb_track_analysis_edits",
     analysisArgs: {
       usbRoot: state.usbRoot,
@@ -1823,6 +1837,8 @@ async function openUsbTrackDetail(ctx, track, { rowKey = null } = {}) {
     },
     saveMetadata: (edits) => saveUsbMetadataEdits(ctx, [track], edits),
   });
+  };
+  return runDeckEditor(ctx, track, detail, { rowKey, zoomBars, deckNavigate }, persist);
 }
 
 /// Open the editor for a track: resolve to a local id, fetch detail, and on Save
@@ -1845,13 +1861,7 @@ export async function openTrackDetail(ctx, track, opts = {}) {
 
   const detail = await fetchTrackDetail(ctx, "get_track_detail", { trackId: localId });
   if (!detail) return;
-  const payload = await openTrackDetailDialog(ctx, detail.track, detail, {
-    coverSrc: coverUrl(track),
-    rowKey: opts.rowKey || null,
-  });
-  if (!payload) return;
-
-  await saveTrackDetailEdits(ctx, payload, {
+  const persist = (payload) => saveTrackDetailEdits(ctx, payload, {
     analysisCommand: "save_track_analysis_edits",
     analysisArgs: {
       trackId: localId,
@@ -1862,4 +1872,50 @@ export async function openTrackDetail(ctx, track, opts = {}) {
     },
     saveMetadata: (edits) => saveLibraryMetadataEdits(ctx, [localId], edits),
   });
+  return runDeckEditor(ctx, detail.track, detail, opts, persist, track);
+}
+
+// Save while the current editor is still open; a failed write leaves its
+// working cue list intact. Navigation is dispatched only after success.
+async function runDeckEditor(ctx, shown, detail, opts, persist, coverTrack = shown) {
+  const dialog = ctx.trackDetailDialog;
+  let next = null;
+  let busy = false;
+  const session = {
+    get busy() { return busy; },
+    async save(direction, close) {
+      if (busy) return;
+      const nav = direction ? opts.deckNavigate?.(direction) : null;
+      if (direction && !nav) {
+        ctx.emitStatus("No further track in the loaded list.");
+        return;
+      }
+      busy = true;
+      const view = dialog.getView();
+      const beat = dialog.beatIntervalMs();
+      const zoomBars = beat > 0 ? (view.endMs - view.startMs) / (4 * beat) : null;
+      try {
+        if (dialog.hasUnsavedChanges()) {
+          const payload = { ...dialog.toSavePayload(), cuesEdited: dialog.cuesEdited(),
+            analysisEdited: dialog.analysisEdited(), metadataEdits: dialog.metadataEdits() };
+          if (!await persist(payload)) return;
+        }
+        next = nav ? { ...nav, zoomBars } : null;
+        close();
+      } catch (err) {
+        ctx.emitStatus(errorText(err));
+      } finally { busy = false; }
+    },
+  };
+  if (opts.deckNavigate) ctx.deckCueSession = session;
+  let payload;
+  try {
+    payload = await openTrackDetailDialog(ctx, shown, detail, {
+      coverSrc: coverUrl(coverTrack), rowKey: opts.rowKey || null, zoomBars: opts.zoomBars,
+    });
+  } finally {
+    if (ctx.deckCueSession === session) ctx.deckCueSession = null;
+  }
+  if (payload) await persist(payload);
+  if (next) return next.open(next.zoomBars);
 }
