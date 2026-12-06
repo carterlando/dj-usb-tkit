@@ -27,7 +27,7 @@ export function resolveRowActionTrack(view, el) {
 
 // Handles add / analyze / play / scrub track table actions.
 // Returns true if the action was handled (caller should return after).
-export function handleTrackAction({ action, track, origin, target, event, rowKey, ctx }) {
+export function handleTrackAction({ action, track, origin, target, event, rowKey, ctx, view = null }) {
   const {
     addTracksToCurrentPlaylist,
     analyzeSingleTrack,
@@ -51,7 +51,21 @@ export function handleTrackAction({ action, track, origin, target, event, rowKey
     // Tag the row's origin so the editor knows whether to edit the local
     // master (Library / app playlist) or the on-USB bundle directly. The row
     // is marked as last edited when the editor closes.
-    ctx.openTrackDetail({ ...track, origin }, { rowKey }).catch(catchErr(emitStatus));
+    const list = Array.isArray(view) ? view : [];
+    const index = list.indexOf(track);
+    // Keep the displayed ordering (including filtering and sorting), not the
+    // order of the underlying master collection.
+    const openAt = (i, zoomBars = null) => ctx.openTrackDetail({ ...list[i], origin }, {
+      rowKey: i === index ? rowKey : null,
+      zoomBars,
+      deckNavigate: direction => {
+        const next = i + direction;
+        return next >= 0 && next < list.length
+          ? { open: zoom => openAt(next, zoom) } : null;
+      },
+    });
+    const opening = index >= 0 ? openAt(index) : ctx.openTrackDetail({ ...track, origin }, { rowKey });
+    opening.catch(catchErr(emitStatus));
     return true;
   }
 
