@@ -21,6 +21,12 @@ jobs:
         run: |
           npm ci --prefix vanilla-ui
           npm run test:unit --prefix vanilla-ui
+      - name: Cue editor browser regression tests
+        working-directory: vanilla-ui
+        run: |
+          npx playwright install --with-deps chromium
+          npm run build
+          npx playwright test tests/e2e/track_detail.spec.mjs
       - name: Build portable Linux AppImage
         env:
           BUNDLES: appimage
