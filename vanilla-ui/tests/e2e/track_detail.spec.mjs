@@ -330,7 +330,7 @@ function installUsbTrackDetailMock(page, mockOpts = {}) {
             window.__emitJobEvent({ ...job, event: "job.completed", percent: 100, message: "USB: Cue edits saved" });
           }
           const bpmSet = r.bpm != null;
-          const saved = { bpm: r.bpm ?? null, bpmAnalyzer: bpmSet ? "user" : null, bpmSourceText: bpmSet ? "Manually set" : null, key: r.key ?? null };
+          const saved = { bpm: r.bpm ?? usbTrack.bpm, bpmAnalyzer: bpmSet ? "user" : usbTrack.bpmAnalyzer, bpmSourceText: bpmSet ? "Manually set" : usbTrack.bpmSourceText, key: r.key ?? usbTrack.key };
           Object.assign(usbTrack, saved);
           Object.assign(localTrack, saved);
           const cues = r.cues ?? [];
@@ -2112,9 +2112,9 @@ test("cue editor on USB rows", async ({ page }) => {
     expect(saveCall.request.localTrackId).toBe("local-1");
     expect(saveCall.request.cues).toHaveLength(2);
     expect(saveCall.request.key).toBe("Dm");
-    // A USB edit without a BPM change still carries the current bpm -- the
-    // on-device beat-grid rewrite always needs a real value, not null.
-    expect(saveCall.request.bpm).toBe(126);
+    // A cue/key edit deliberately skips the original grid rewrite.
+    expect(saveCall.request.bpm).toBeNull();
+    expect(saveCall.request.firstBeatMs).toBeNull();
     await expect(page.locator("#statusText")).toContainText("to USB");
     await expect(row.locator(".td-key .key-pill")).toHaveText("Dm");
   }
@@ -2129,6 +2129,7 @@ test("cue editor on USB rows", async ({ page }) => {
     await page.locator("#trackDetailSaveBtn").click();
 
     await expect(page.locator("#statusText")).toContainText("USB disconnected mid-edit");
+    await expect(page.locator("#trackDetailView")).toBeVisible();
   }
 });
 test("cue editor edits BPM from a USB playlist row, saves it through the USB commands, and every view updates", async ({ page }) => {
@@ -2187,16 +2188,12 @@ test("USB save as a job", async ({ page }) => {
   await page.locator("#trackDetailBpm").fill("128.5");
   await page.locator("#trackDetailBpm").dispatchEvent("change");
   await page.locator("#trackDetailSaveBtn").click();
-  await expect(page.locator("#trackDetailView")).toBeHidden();
-
-  // While the stick is being written, the footer shows the backend's step.
+  // Keep the editor open with its edits until the write succeeds.
+  await expect(page.locator("#trackDetailView")).toBeVisible();
   await expect(page.locator("#progressFooter")).toHaveClass(/active/);
   await expect(page.locator("#progressText")).toContainText("USB: Writing PDB");
-  // ... and the UI still responds (switch to USB history and back).
-  await page.locator('.nav-item[data-view="usb-history"]').click();
-  await page.locator('.nav-item[data-view="usb-playlists"]').click();
-
   await page.evaluate(() => window.__releaseUsbSave());
+  await expect(page.locator("#trackDetailView")).toBeHidden();
   await expect(row.locator(".td-bpm .bpm-pill")).toHaveText("128.50");
   await expect(page.locator("#progressFooter")).not.toHaveClass(/active/, { timeout: 3000 });
 
@@ -2248,4 +2245,30 @@ test("in the test language, the cue editor shows only catalog text and data", as
   await expect(page.locator("#libraryTableBody .td-bpm").first()).toHaveText("128,00");
   await expect(page.locator("#trackDetailBpm")).toHaveValue("128.00");
   await expect(page.locator("#trackDetailCueList .cue-row-pos").first()).toHaveText("0:30.000");
+});
+
+
+test("Steam Deck phrase jumps seek the paused playhead without editing existing cues", async ({ page }) => {
+  await openCueEditor(page, { quantize: false, seedMemory: [{positionMs: 2000, name: "Existing"}] });
+  const expected = async (ms) => {
+    await expect.poll(async () => {
+      const requests = await playRequests(page);
+      return requests.length ? Math.round(requests.at(-1).startRatio * 180000) : -1;
+    }).toBe(ms);
+    await expect.poll(async () => Math.round(await modalPlayheadMs(page))).toBe(ms);
+  };
+  await page.keyboard.press("F7");
+  await expected(15000);
+  await page.keyboard.press("F8");
+  await expected(45000);
+  await page.keyboard.press("F6");
+  await expected(30000);
+  await page.keyboard.press("F9");
+  await expected(0);
+  expect((await playRequests(page)).every(r => r.startPaused)).toBe(true);
+  await page.keyboard.press("F7");
+  await expected(15000);
+  await page.keyboard.press("m");
+  const saved = await savedCues(page);
+  expect(saved.cues.filter(c => c.memory).map(c => c.positionMs)).toEqual([2000, 15000]);
 });
