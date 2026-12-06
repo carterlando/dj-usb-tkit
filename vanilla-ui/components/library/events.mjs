@@ -172,6 +172,6 @@ export function bindLibraryEvents(ctx) {
     const track = resolveRowActionTrack(libraryTracksCtl.view, target);
     if (!track) return;
 
-    handleTrackAction({ action, track, origin: "local", target, event, rowKey, ctx });
+    handleTrackAction({ action, track, origin: "local", target, event, rowKey, ctx, view: libraryTracksCtl.view });
   });
 }
