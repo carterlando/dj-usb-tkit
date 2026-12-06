@@ -3,12 +3,15 @@ on:
   push:
     branches: [steam-deck-cue-prep]
   workflow_dispatch:
+concurrency:
+  group: steam-deck-appimage-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,7 +24,7 @@ jobs:
       - name: Build portable Linux AppImage
         env:
           BUNDLES: appimage
-          RUN_TESTS: '0'
+          RUN_TESTS: '1'
         run: bash scripts/linux-release-docker.sh
       - uses: actions/upload-artifact@v4
         with:
