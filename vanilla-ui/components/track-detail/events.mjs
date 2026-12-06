@@ -52,6 +52,7 @@ export function bindTrackDetailEvents(ctx) {
     }
   });
   const close = () => {
+    if (ctx.deckCueSession?.busy) return;
     stopIfOwned();
     trackDetailDialog.close(null);
   };
@@ -82,7 +83,18 @@ export function bindTrackDetailEvents(ctx) {
     closeIfClean();
   });
 
+  const deckSave = (direction = 0) => {
+    if (!ctx.deckCueSession || deckSeeking) return;
+    if (ctx.deckCueSession.busy) return;
+    // Freeze input during the asynchronous write, including the Cancel button.
+    view.inert = true;
+    Promise.resolve(ctx.deckCueSession.save(direction, () => {
+      stopIfOwned();
+      trackDetailDialog.close(null);
+    })).finally(() => { view.inert = false; });
+  };
   el.trackDetailSaveBtn.addEventListener("click", () => {
+    if (ctx.deckCueSession) { deckSave(); return; }
     stopIfOwned();
     trackDetailDialog.close({
       ...trackDetailDialog.toSavePayload(),
@@ -478,12 +490,22 @@ export function bindTrackDetailEvents(ctx) {
   };
   doc.addEventListener("keydown", (event) => {
     if (!trackDetailDialog.isOpen()) return;
+    if (ctx.deckCueSession?.busy) { event.preventDefault(); return; }
     if (!el.confirmOverlay.hidden) return;
     if (isTypingTarget(event.target)) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     let handled = true;
-    if (!mod && event.altKey && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(key)) {
+    if (!mod && !event.altKey && ["F6","F7","F8","F9"].includes(key)) {
+      if (!event.repeat) deckSeek({F6:-8,F7:8,F8:16,F9:-16}[key]);
+    } else if (!mod && !event.altKey && (key === "PageUp" || key === "PageDown")) {
+      if (!event.repeat) deckSave(key === "PageUp" ? -1 : 1);
+    } else if (mod && !event.altKey && key.toLowerCase() === "s") {
+      if (!event.repeat) el.trackDetailSaveBtn.click();
+    } else if (!mod && !event.altKey && key === "Delete") {
+      if (!event.repeat && trackDetailDialog.getWorking().selectedTempId)
+        trackDetailDialog.deleteCue(trackDetailDialog.getWorking().selectedTempId);
+    } else if (!mod && event.altKey && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(key)) {
       if (!event.repeat) deckSeek({ArrowLeft:-8,ArrowRight:8,ArrowUp:16,ArrowDown:-16}[key]);
     } else if (!mod && !event.altKey && (key === "Home" || key === "End")) {
       if (!event.repeat) deckSeek(0, key === "Home" ? "start" : "end");
