@@ -1,0 +1,36 @@
+name: Steam Deck AppImage
+on:
+  push:
+    branches: [steam-deck-cue-prep]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Frontend unit tests
+        run: |
+          npm ci --prefix vanilla-ui
+          npm run test:unit --prefix vanilla-ui
+      - name: Build portable Linux AppImage
+        env:
+          BUNDLES: appimage
+          RUN_TESTS: '0'
+        run: bash scripts/linux-release-docker.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DJ-USB-Toolkit-Steam-Deck
+          path: target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs
+          path: .docker-logs/
+          include-hidden-files: true
