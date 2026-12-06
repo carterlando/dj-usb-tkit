@@ -457,6 +457,25 @@ export function bindTrackDetailEvents(ctx) {
     trackDetailDialog.selectCue(cue.tempId);
     playFromCue(cue);
   };
+  // Steam Deck: jump the playhead, not the selected cue.
+  let deckSeeking = false;
+  const deckSeek = async (bars, edge = null) => {
+    if (deckSeeking) return;
+    const { durationMs } = trackDetailDialog.getWorking();
+    const beat = trackDetailDialog.beatIntervalMs();
+    if (!(durationMs > 0) || (edge === null && !(beat > 0))) return;
+    clearTimeout(pendingPlace);
+    pendingPlace = null;
+    const current = trackDetailDialog.stoppedAtTrackEnd()
+      ? durationMs : trackDetailDialog.currentPositionMs();
+    const target = edge === "start" ? 0 : edge === "end" ? durationMs - 1
+      : current + bars * 4 * beat;
+    const ratio = Math.max(0, Math.min(1, target / durationMs));
+    deckSeeking = true;
+    try {
+      await playFromRatio(ratio, { paused: !trackDetailDialog.isPlaying() });
+    } finally { deckSeeking = false; }
+  };
   doc.addEventListener("keydown", (event) => {
     if (!trackDetailDialog.isOpen()) return;
     if (!el.confirmOverlay.hidden) return;
@@ -464,7 +483,11 @@ export function bindTrackDetailEvents(ctx) {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     let handled = true;
-    if (mod && !event.altKey && (key === "z" || key === "Z")) {
+    if (!mod && event.altKey && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(key)) {
+      if (!event.repeat) deckSeek({ArrowLeft:-8,ArrowRight:8,ArrowUp:16,ArrowDown:-16}[key]);
+    } else if (!mod && !event.altKey && (key === "Home" || key === "End")) {
+      if (!event.repeat) deckSeek(0, key === "Home" ? "start" : "end");
+    } else if (mod && !event.altKey && (key === "z" || key === "Z")) {
       if (event.shiftKey) trackDetailDialog.redo();
       else trackDetailDialog.undo();
     } else if (mod && !event.altKey && (key === "y" || key === "Y")) {
