@@ -117,7 +117,7 @@ test("USB cue-only save preserves imported key and grid and refuses to advance o
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(dialog.isOpen(), true);
   assert.equal(dialog.getWorking().key, "Em");
-  assert.ok(dialog.addMemoryCue(16000));
+  assert.ok(dialog.addMemoryCue(16000, { colorId: 5 }));
   const before = dialog.toSavePayload();
   const close = () => dialog.close(null);
   await ctx.deckCueSession.save(1, close);
@@ -140,4 +140,30 @@ test("USB cue-only save preserves imported key and grid and refuses to advance o
     assert.deepEqual(request.cues, before.cues);
     assert.equal(request.usbMediaPathRaw, track.usbMediaPath);
   }
+});
+
+test("colored memory shortcuts create and recolor without duplicates and undo atomically", () => {
+  const c = createTrackDetailController(makeEl());
+  c.open({
+    track: { title: "T", durationMs: 100000, bpm: 120, detailWaveform: pwv5Base64(200) },
+    firstBeatMs: 100, cues: [], durationMs: 100000, bpm: 120, maxHotCues: 8,
+  });
+  const memory = () => c.toSavePayload().cues.filter(x => x.memory && !x.playbackStart);
+  assert.ok(c.addMemoryCue(2011, { colorId: 5 }));
+  assert.deepEqual(memory().map(x => [x.positionMs,x.colorId]), [[2100,5]]);
+  assert.ok(c.addMemoryCue(2090, { colorId: 2 }));
+  assert.deepEqual(memory().map(x => [x.positionMs,x.colorId]), [[2100,2]]);
+  c.undo();
+  assert.equal(memory()[0].colorId,5);
+  c.redo();
+  assert.equal(memory()[0].colorId,2);
+  assert.ok(c.addMemoryCue(4100,{colorId:7}));
+  assert.ok(c.addMemoryCue(6100,{colorId:4}));
+  assert.ok(c.addMemoryCue(8100));
+  assert.deepEqual(memory().map(x=>x.colorId),[2,7,4,null]);
+  assert.equal(c.addMemoryCue(2100),null);
+  assert.equal(c.addMemoryCue(9100,{colorId:99}),null);
+  c.undo();
+  assert.deepEqual(memory().map(x=>x.colorId),[2,7,4]);
+  c.close(null);
 });
