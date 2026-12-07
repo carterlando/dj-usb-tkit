@@ -430,8 +430,8 @@ export function bindTrackDetailEvents(ctx) {
     if (!trackDetailDialog.addCue(undefined, { free })) emitCueBlocked();
   };
   el.trackDetailAddCue.addEventListener("click", (event) => addCueAtPlayhead(event.shiftKey));
-  const addMemoryCueAtPlayhead = (free) => {
-    if (!trackDetailDialog.addMemoryCue(undefined, { free })) {
+  const addMemoryCueAtPlayhead = (free, colorId = null) => {
+    if (!trackDetailDialog.addMemoryCue(undefined, { free, colorId })) {
       ctx.emitStatus(t("ui-track-detail-cue-already-there"));
     }
   };
@@ -496,7 +496,9 @@ export function bindTrackDetailEvents(ctx) {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     let handled = true;
-    if (!mod && !event.altKey && ["F6","F7","F8","F9"].includes(key)) {
+    if (!mod && !event.altKey && ["F2","F3","F4","F5"].includes(key)) {
+      if (!event.repeat && !deckSeeking) addMemoryCueAtPlayhead(event.shiftKey, {F2:5,F3:2,F4:7,F5:4}[key]);
+    } else if (!mod && !event.altKey && ["F6","F7","F8","F9"].includes(key)) {
       if (!event.repeat) deckSeek({F6:-8,F7:8,F8:16,F9:-16}[key]);
     } else if (!mod && !event.altKey && (key === "PageUp" || key === "PageDown")) {
       if (!event.repeat) deckSave(key === "PageUp" ? -1 : 1);
