@@ -1472,8 +1472,8 @@ fn steam_deck_memory_cue_only_save_preserves_device_grid_and_key() {
         usb_media_path_raw: media_path,
         bpm: None, key: None, first_beat_ms: None,
         duration_ms: track.duration_ms,
-        cues: Some(vec![existing, TrackCueInput {
-            position_ms: 6_000, color_id: None, name: Some("New phrase".into()),
+        cues: Some(vec![TrackCueInput { color_id: Some(2), ..existing }, TrackCueInput {
+            position_ms: 6_000, color_id: Some(5), name: Some("New phrase".into()),
             playback_start: false, memory: true,
         }]),
         local_track_id: track.local_track_id.clone(),
@@ -1490,15 +1490,15 @@ fn steam_deck_memory_cue_only_save_preserves_device_grid_and_key() {
     let cues = read_cues_from_anlz(&fs::read(&ext).unwrap());
     assert_eq!(cues.iter().map(|c| (c.position_ms, c.hot_cue)).collect::<Vec<_>>(), vec![(2_000, 0), (6_000, 0)]);
     let edb = open_usb_edb(&usb);
-    let mut stmt = edb.prepare("SELECT inUsec, kind FROM cue ORDER BY inUsec, kind").unwrap();
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+    let mut stmt = edb.prepare("SELECT inUsec, kind, colorTableIndex FROM cue ORDER BY inUsec, kind").unwrap();
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
         .unwrap().collect::<Result<Vec<_>, _>>().unwrap();
-    assert_eq!(rows, vec![(2_000_000, 0), (6_000_000, 0)]);
+    assert_eq!(rows, vec![(2_000_000, 0, 2), (6_000_000, 0, 5)]);
     let detail = backend.get_usb_track_detail(GetUsbTrackDetailRequest {
         usb_root: usb.to_string_lossy().to_string(), usb_analysis_path_raw: analysis_path,
         usb_media_path_raw: None,
     }).data.expect("re-read saved cues");
-    assert_eq!(detail.cues.iter().filter(|c| c.memory).map(|c| c.position_ms).collect::<Vec<_>>(), vec![2_000, 6_000]);
+    assert_eq!(detail.cues.iter().filter(|c| c.memory).map(|c| (c.position_ms, c.color_id)).collect::<Vec<_>>(), vec![(2_000, Some(2)), (6_000, Some(5))]);
 }
 
 #[test]
