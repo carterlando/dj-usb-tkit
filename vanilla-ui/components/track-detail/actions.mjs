@@ -1234,14 +1234,23 @@ export function createTrackDetailController(el, prefs = {}) {
     /// playback-start cue on the first beat. With Quantize on it lands on the
     /// nearest beat; `free` (Shift) inverts that. Null when another cue already
     /// sits exactly there.
-    addMemoryCue(positionMs, { free = false } = {}) {
+    addMemoryCue(positionMs, { free = false, colorId = null } = {}) {
       const dur = working.durationMs || 0;
       let ms = Number.isFinite(positionMs) ? positionMs : currentPositionMs();
       if (snaps(free)) ms = snapToBeat(ms);
+      if (colorId != null && !HOTCUE_PALETTE.some(c => c.id === colorId)) return null;
+      const position = Math.max(0, Math.min(dur, Math.round(ms)));
+      const existing = memoryCues().find(c => c.positionMs === position && !c.playbackStart);
+      if (existing && colorId != null) {
+        mutate(null, () => { existing.colorId = colorId; });
+        working.selectedTempId = existing.tempId;
+        render();
+        return existing;
+      }
       const cue = {
         tempId: `c${(tempIdSeq += 1)}`,
-        positionMs: Math.max(0, Math.min(dur, Math.round(ms))),
-        colorId: null,
+        positionMs: position,
+        colorId,
         name: "",
         playbackStart: false,
         memory: true,
