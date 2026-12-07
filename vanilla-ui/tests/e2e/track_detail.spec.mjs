@@ -2272,3 +2272,26 @@ test("Steam Deck phrase jumps seek the paused playhead without editing existing 
   const saved = await savedCues(page);
   expect(saved.cues.filter(c => c.memory).map(c => c.positionMs)).toEqual([2000, 15000]);
 });
+
+test("Steam Deck colored memory shortcuts preserve cue positions and recolor without duplication", async ({ page }) => {
+  await openCueEditor(page, { quantize: false, seedMemory: [{positionMs: 2000, name: "Existing"}] });
+  const jump = async (ms) => {
+    await page.keyboard.press("F7");
+    await expect.poll(async () => Math.round(await modalPlayheadMs(page))).toBe(ms);
+  };
+  await jump(15000);
+  await page.keyboard.press("F2");
+  await page.keyboard.press("F3");
+  await page.keyboard.press("Control+z");
+  await jump(30000);
+  await page.keyboard.press("F3");
+  await jump(45000);
+  await page.keyboard.press("F4");
+  await jump(60000);
+  await page.keyboard.press("F5");
+  await jump(75000);
+  await page.keyboard.press("m");
+  const saved = await savedCues(page);
+  expect(saved.cues.filter(c => c.memory && !c.playbackStart).map(c => [c.positionMs,c.colorId ?? null]))
+    .toEqual([[2000,null],[15000,5],[30000,2],[45000,7],[60000,4],[75000,null]]);
+});
